@@ -1,0 +1,434 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    function isNoDataUri(val) {
+      return val is string && val.size() <= 1024 && !val.matches('^data:.*');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUser(data) {
+      return isValidString(data.userId, 1, 128) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.username, 2, 40) &&
+        isValidOptionalString(data, 'email', 160) &&
+        isValidOptionalString(data, 'bio', 200) &&
+        (!('avatarUrl' in data) || data.avatarUrl == null || isNoDataUri(data.avatarUrl)) &&
+        (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGroup(data) {
+      return isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.name, 1, 60) &&
+        isValidString(data.description, 0, 240) &&
+        isValidString(data.inviteCode, 4, 24) &&
+        data.inviteCode.matches('^[A-Z0-9\\-]+$') &&
+        isNoDataUri(data.coverUrl) &&
+        data.allowExports is bool &&
+        isValidStringList(data.memberUids, 50) &&
+        data.memberUids.size() >= 1 &&
+        isValidStringList(data.adminUids, 10) &&
+        data.adminUids.size() >= 1 &&
+        isValidOptionalString(data, 'lastInviteCode', 24) &&
+        data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 100000 &&
+        data.keyEpoch is int && data.keyEpoch >= 1 && data.keyEpoch <= 100000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGroupMember(data) {
+      return isValidId(data.groupId) &&
+        isValidString(data.userId, 1, 128) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.username, 2, 40) &&
+        data.role in ['OWNER', 'ADMIN', 'MEMBER'] &&
+        isNoDataUri(data.avatarUrl) &&
+        isValidStringList(data.memberUids, 50) &&
+        isValidTimestamp(data.joinedAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInvitation(data) {
+      return isValidString(data.code, 4, 24) &&
+        data.code.matches('^[A-Z0-9\\-]+$') &&
+        isValidId(data.groupId) &&
+        isValidString(data.groupName, 1, 60) &&
+        isValidString(data.createdBy, 1, 128) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPhoto(data) {
+      return isValidString(data.authorId, 1, 128) &&
+        isValidString(data.authorName, 1, 80) &&
+        data.groupId is string && data.groupId.size() <= 128 &&
+        isValidString(data.groupName, 0, 80) &&
+        data.inPersonalLibrary is bool &&
+        isValidString(data.caption, 0, 400) &&
+        isValidString(data.filterId, 1, 32) &&
+        (data.filterIntensity is int || data.filterIntensity is float) &&
+        data.filterIntensity >= 0 && data.filterIntensity <= 1 &&
+        isValidString(data.aspectRatio, 1, 16) &&
+        isNoDataUri(data.imageUrl) &&
+        isNoDataUri(data.thumbnailUrl) &&
+        data.syncStatus in ['SYNCED', 'PENDING_STORAGE', 'LOCAL_ONLY', 'FAILED'] &&
+        data.favorite is bool &&
+        (!('savedByUids' in data) || isValidStringList(data.savedByUids, 50)) &&
+        isValidStringList(data.memberUids, 50) &&
+        data.memberUids.size() >= 1 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComment(data) {
+      return isValidId(data.photoId) &&
+        data.groupId is string && data.groupId.size() <= 128 &&
+        isValidString(data.authorId, 1, 128) &&
+        isValidString(data.authorName, 1, 80) &&
+        isValidString(data.text, 1, 500) &&
+        isValidStringList(data.memberUids, 50) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReaction(data) {
+      return isValidId(data.photoId) &&
+        data.groupId is string && data.groupId.size() <= 128 &&
+        isValidString(data.userId, 1, 128) &&
+        isValidString(data.emoji, 1, 16) &&
+        isValidStringList(data.memberUids, 50) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAlbum(data) {
+      return isValidString(data.userId, 1, 128) &&
+        isValidString(data.name, 1, 60) &&
+        isValidOptionalString(data, 'description', 200) &&
+        isNoDataUri(data.coverUrl) &&
+        isValidStringList(data.photoIds, 200) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return isValidString(data.recipientId, 1, 128) &&
+        isValidString(data.senderId, 1, 128) &&
+        data.groupId is string && data.groupId.size() <= 128 &&
+        isValidString(data.title, 1, 80) &&
+        isValidString(data.body, 0, 240) &&
+        data.unread is bool &&
+        data.type in ['UPLOAD', 'REACTION', 'COMMENT', 'INVITE', 'GROUP', 'SYSTEM'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- 1. Users (strict owner PII isolation) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['userId', 'displayName', 'username', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'username', 'email', 'bio', 'avatarUrl', 'twoFactorEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().userId == request.auth.uid &&
+        isValidUser(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'email', 'bio', 'avatarUrl', 'twoFactorEnabled', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. Groups (private membership + invite-verified self-join) ---
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+      allow create: if isSignedIn() &&
+        isValidId(groupId) &&
+        incoming().keys().hasAll(['ownerId', 'name', 'description', 'inviteCode', 'coverUrl', 'allowExports', 'memberUids', 'adminUids', 'photoCount', 'keyEpoch', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'name', 'description', 'inviteCode', 'coverUrl', 'allowExports', 'memberUids', 'adminUids', 'lastInviteCode', 'photoCount', 'keyEpoch', 'createdAt', 'updatedAt']) &&
+        isValidGroup(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        incoming().adminUids.size() == 1 &&
+        request.auth.uid in incoming().memberUids &&
+        request.auth.uid in incoming().adminUids;
+      allow update: if isSignedIn() &&
+        isValidId(groupId) &&
+        isValidGroup(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Admin: manage metadata, members, admins, export setting, keyEpoch
+          (request.auth.uid in existing().adminUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'inviteCode', 'coverUrl', 'allowExports', 'memberUids', 'adminUids', 'photoCount', 'keyEpoch', 'updatedAt'])) ||
+          // Member leave: remove only self (owner must transfer or delete)
+          (request.auth.uid in existing().memberUids &&
+            request.auth.uid != existing().ownerId &&
+            !(request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+            existing().memberUids.hasAll(incoming().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])) ||
+          // New member join: requires an active invitation matching this group
+          (!(request.auth.uid in existing().memberUids) &&
+            (request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'lastInviteCode', 'updatedAt']) &&
+            ('lastInviteCode' in incoming()) &&
+            incoming().lastInviteCode is string &&
+            isValidId(incoming().lastInviteCode) &&
+            exists(/databases/$(database)/documents/invitations/$(incoming().lastInviteCode)) &&
+            get(/databases/$(database)/documents/invitations/$(incoming().lastInviteCode)).data.groupId == groupId &&
+            get(/databases/$(database)/documents/invitations/$(incoming().lastInviteCode)).data.active == true) ||
+          // Member photoCount increment on upload
+          (request.auth.uid in existing().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'updatedAt']) &&
+            incoming().photoCount <= existing().photoCount + 1)
+        );
+      allow delete: if isSignedIn() && isValidId(groupId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- 3. GroupMembers (denormalized memberUids for rule-safe listing) ---
+    match /groupMembers/{membershipId} {
+      allow get: if isSignedIn() && isValidId(membershipId) &&
+        (existing().userId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+        (existing().userId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() &&
+        isValidId(membershipId) &&
+        incoming().keys().hasAll(['groupId', 'userId', 'displayName', 'username', 'role', 'avatarUrl', 'memberUids', 'joinedAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['groupId', 'userId', 'displayName', 'username', 'role', 'avatarUrl', 'memberUids', 'joinedAt', 'updatedAt']) &&
+        isValidGroupMember(incoming()) &&
+        existsAfter(/databases/$(database)/documents/groups/$(incoming().groupId)) &&
+        incoming().memberUids == getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids &&
+        (
+          (incoming().userId == request.auth.uid &&
+            request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids) ||
+          (request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.adminUids)
+        );
+      allow update: if isSignedIn() &&
+        isValidId(membershipId) &&
+        isValidGroupMember(incoming()) &&
+        incoming().groupId == existing().groupId &&
+        incoming().userId == existing().userId &&
+        incoming().joinedAt == existing().joinedAt &&
+        (
+          (existing().userId == request.auth.uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'updatedAt'])) ||
+          (exists(/databases/$(database)/documents/groups/$(existing().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(existing().groupId)).data.adminUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'memberUids', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() &&
+        isValidId(membershipId) &&
+        (existing().userId == request.auth.uid ||
+          (exists(/databases/$(database)/documents/groups/$(existing().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(existing().groupId)).data.adminUids));
+    }
+
+    // --- 4. Invitations (exact-code lookup only; no public listing; no PII) ---
+    match /invitations/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isSignedIn() && existing().createdBy == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isValidId(code) &&
+        incoming().keys().hasAll(['code', 'groupId', 'groupName', 'createdBy', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['code', 'groupId', 'groupName', 'createdBy', 'active', 'createdAt', 'updatedAt']) &&
+        isValidInvitation(incoming()) &&
+        incoming().code == code &&
+        incoming().createdBy == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/groups/$(incoming().groupId)) &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.adminUids;
+      allow update: if isSignedIn() &&
+        isValidId(code) &&
+        isValidInvitation(incoming()) &&
+        existing().createdBy == request.auth.uid &&
+        incoming().code == existing().code &&
+        incoming().groupId == existing().groupId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'groupName', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(code) && existing().createdBy == request.auth.uid;
+    }
+
+    // --- 5. Photos (strict member isolation, no Base64 blobs) ---
+    match /photos/{photoId} {
+      allow get: if isSignedIn() && isValidId(photoId) &&
+        (existing().authorId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+        (existing().authorId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() &&
+        isValidId(photoId) &&
+        incoming().keys().hasAll(['authorId', 'authorName', 'groupId', 'groupName', 'inPersonalLibrary', 'caption', 'filterId', 'filterIntensity', 'aspectRatio', 'imageUrl', 'thumbnailUrl', 'syncStatus', 'favorite', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['authorId', 'authorName', 'groupId', 'groupName', 'inPersonalLibrary', 'caption', 'filterId', 'filterIntensity', 'aspectRatio', 'imageUrl', 'thumbnailUrl', 'syncStatus', 'favorite', 'savedByUids', 'memberUids', 'createdAt', 'updatedAt']) &&
+        isValidPhoto(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        (incoming().groupId == '' ||
+          (exists(/databases/$(database)/documents/groups/$(incoming().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids &&
+            incoming().memberUids == get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids));
+      allow update: if isSignedIn() &&
+        isValidId(photoId) &&
+        isValidPhoto(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().groupId == existing().groupId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (existing().authorId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'favorite', 'inPersonalLibrary', 'imageUrl', 'thumbnailUrl', 'syncStatus', 'savedByUids', 'memberUids', 'updatedAt'])) ||
+          (request.auth.uid in existing().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['savedByUids', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() &&
+        isValidId(photoId) &&
+        (existing().authorId == request.auth.uid ||
+          (existing().groupId != '' &&
+            exists(/databases/$(database)/documents/groups/$(existing().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(existing().groupId)).data.adminUids));
+    }
+
+    // --- 6. Comments ---
+    match /comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId) &&
+        (existing().authorId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+        (existing().authorId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() &&
+        isValidId(commentId) &&
+        incoming().keys().hasAll(['photoId', 'groupId', 'authorId', 'authorName', 'text', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['photoId', 'groupId', 'authorId', 'authorName', 'text', 'memberUids', 'createdAt', 'updatedAt']) &&
+        isValidComment(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        exists(/databases/$(database)/documents/photos/$(incoming().photoId)) &&
+        (get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.authorId == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.memberUids) &&
+        incoming().memberUids == get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.memberUids;
+      allow update: if isSignedIn() &&
+        isValidId(commentId) &&
+        isValidComment(incoming()) &&
+        existing().authorId == request.auth.uid &&
+        incoming().photoId == existing().photoId &&
+        incoming().groupId == existing().groupId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+      allow delete: if isSignedIn() &&
+        isValidId(commentId) &&
+        (existing().authorId == request.auth.uid ||
+          (existing().groupId != '' &&
+            exists(/databases/$(database)/documents/groups/$(existing().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(existing().groupId)).data.adminUids));
+    }
+
+    // --- 7. Reactions ---
+    match /reactions/{reactionId} {
+      allow get: if isSignedIn() && isValidId(reactionId) &&
+        (existing().userId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+        (existing().userId == request.auth.uid || request.auth.uid in existing().memberUids);
+      allow create: if isSignedIn() &&
+        isValidId(reactionId) &&
+        incoming().keys().hasAll(['photoId', 'groupId', 'userId', 'emoji', 'memberUids', 'createdAt']) &&
+        incoming().keys().hasOnly(['photoId', 'groupId', 'userId', 'emoji', 'memberUids', 'createdAt']) &&
+        isValidReaction(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/photos/$(incoming().photoId)) &&
+        (get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.authorId == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.memberUids) &&
+        incoming().memberUids == get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.memberUids;
+      allow delete: if isSignedIn() && isValidId(reactionId) && existing().userId == request.auth.uid;
+    }
+
+    // --- 8. Personal Albums (owner-only) ---
+    match /albums/{albumId} {
+      allow get: if isSignedIn() && isValidId(albumId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isValidId(albumId) &&
+        incoming().keys().hasAll(['userId', 'name', 'coverUrl', 'photoIds', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'description', 'coverUrl', 'photoIds', 'createdAt', 'updatedAt']) &&
+        isValidAlbum(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(albumId) &&
+        isValidAlbum(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'coverUrl', 'photoIds', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(albumId) && existing().userId == request.auth.uid;
+    }
+
+    // --- 9. Notifications (recipient-only reads, member-verified creation) ---
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && existing().recipientId == request.auth.uid;
+      allow list: if isSignedIn() && existing().recipientId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        incoming().keys().hasAll(['recipientId', 'senderId', 'groupId', 'title', 'body', 'unread', 'type', 'createdAt']) &&
+        incoming().keys().hasOnly(['recipientId', 'senderId', 'groupId', 'title', 'body', 'unread', 'type', 'createdAt']) &&
+        isValidNotification(incoming()) &&
+        incoming().senderId == request.auth.uid &&
+        (incoming().recipientId == request.auth.uid ||
+          (incoming().groupId != '' &&
+            exists(/databases/$(database)/documents/groups/$(incoming().groupId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids &&
+            incoming().recipientId in get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.memberUids));
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().recipientId == request.auth.uid &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['unread']);
+      allow delete: if isSignedIn() && isValidId(notificationId) && existing().recipientId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User display name (1-80 chars)." },
+        "username": { "type": "string", "description": "Handle without @ prefix (2-40 chars)." },
+        "email": { "type": "string", "description": "Optional private email address." },
+        "bio": { "type": "string", "description": "Short bio (0-200 chars)." },
+        "avatarUrl": { "type": "string", "description": "Photo URL or bundled res: reference (max 1024 chars, never Base64)." },
+        "twoFactorEnabled": { "type": "boolean", "description": "Client 2FA preference flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "username", "createdAt", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Private Circle photo-sharing group with bounded membership and invite code.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator UID (immutable)." },
+        "name": { "type": "string", "description": "Group name (1-60 chars)." },
+        "description": { "type": "string", "description": "Short tagline or description (0-240 chars)." },
+        "inviteCode": { "type": "string", "description": "Uppercase invitation code matching ^[A-Z0-9-]+$." },
+        "coverUrl": { "type": "string", "description": "Cover photo URL or res: key (max 1024 chars)." },
+        "allowExports": { "type": "boolean", "description": "Whether members may export/download group photos." },
+        "memberUids": { "type": "array", "description": "Authorized member UIDs (max 50)." },
+        "adminUids": { "type": "array", "description": "Admin UIDs allowed to edit settings or manage members (max 10)." },
+        "lastInviteCode": { "type": "string", "description": "Optional invite code verified during a self-join update." },
+        "photoCount": { "type": "integer", "description": "Approximate photo counter." },
+        "keyEpoch": { "type": "integer", "description": "Membership rotation epoch incremented when removing members." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "name", "description", "inviteCode", "coverUrl", "allowExports", "memberUids", "adminUids", "photoCount", "keyEpoch", "createdAt", "updatedAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Membership record with denormalized memberUids for rule-safe real-time listing.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "description": "Parent group ID." },
+        "userId": { "type": "string", "description": "Member Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Member display name." },
+        "username": { "type": "string", "description": "Member handle." },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "MEMBER"], "description": "Role inside group." },
+        "avatarUrl": { "type": "string", "description": "Avatar URL or res: reference (max 1024 chars)." },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs synced from parent group." },
+        "joinedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["groupId", "userId", "displayName", "username", "role", "avatarUrl", "memberUids", "joinedAt", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Invite lookup document keyed by uppercase invite code (no PII stored).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Uppercase invitation code matching document ID." },
+        "groupId": { "type": "string", "description": "Target group ID." },
+        "groupName": { "type": "string", "description": "Display name shown when joining." },
+        "createdBy": { "type": "string", "description": "Admin UID who created the invite." },
+        "active": { "type": "boolean", "description": "Whether the invite code can currently be redeemed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["code", "groupId", "groupName", "createdBy", "active", "createdAt", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "Photo metadata record with optional external image URLs (never Base64).",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "description": "Uploader Firebase Auth UID (immutable)." },
+        "authorName": { "type": "string", "description": "Uploader display label." },
+        "groupId": { "type": "string", "description": "Target group ID, or empty string for personal library only." },
+        "groupName": { "type": "string", "description": "Cached group name label." },
+        "inPersonalLibrary": { "type": "boolean", "description": "Included in the uploader's personal library." },
+        "caption": { "type": "string", "description": "Caption (0-400 chars)." },
+        "filterId": { "type": "string", "description": "Camera filter identifier." },
+        "filterIntensity": { "type": "number", "description": "Filter intensity between 0 and 1." },
+        "aspectRatio": { "type": "string", "description": "Aspect ratio string (e.g. 9:16, 4:5, 1:1)." },
+        "imageUrl": { "type": "string", "description": "HTTPS Storage URL or local/res reference (max 1024 chars, never Base64)." },
+        "thumbnailUrl": { "type": "string", "description": "HTTPS thumbnail URL or local/res reference (max 1024 chars, never Base64)." },
+        "syncStatus": { "type": "string", "enum": ["SYNCED", "PENDING_STORAGE", "LOCAL_ONLY", "FAILED"], "description": "Media storage upload state." },
+        "favorite": { "type": "boolean", "description": "Favorite marker." },
+        "savedByUids": { "type": "array", "description": "Authorized member UIDs who saved this photo (max 50)." },
+        "memberUids": { "type": "array", "description": "Denormalized authorized reader UIDs (max 50)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["authorId", "authorName", "groupId", "groupName", "inPersonalLibrary", "caption", "filterId", "filterIntensity", "aspectRatio", "imageUrl", "thumbnailUrl", "syncStatus", "favorite", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Real-time comment on a photo visible only to authorized readers.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "description": "Parent photo ID." },
+        "groupId": { "type": "string", "description": "Group ID or empty string." },
+        "authorId": { "type": "string", "description": "Commenter UID." },
+        "authorName": { "type": "string", "description": "Commenter display name." },
+        "text": { "type": "string", "description": "Comment text (1-500 chars)." },
+        "memberUids": { "type": "array", "description": "Denormalized authorized reader UIDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["photoId", "groupId", "authorId", "authorName", "text", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Reaction": {
+      "title": "Reaction",
+      "description": "Idempotent emoji reaction on a photo.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "description": "Target photo ID." },
+        "groupId": { "type": "string", "description": "Group ID or empty string." },
+        "userId": { "type": "string", "description": "Reactor UID." },
+        "emoji": { "type": "string", "description": "Reaction emoji (1-16 chars)." },
+        "memberUids": { "type": "array", "description": "Denormalized authorized reader UIDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["photoId", "groupId", "userId", "emoji", "memberUids", "createdAt"]
+    },
+    "Album": {
+      "title": "Album",
+      "description": "Personal user-owned photo album.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Album title (1-60 chars)." },
+        "description": { "type": "string", "description": "Optional album note (0-200 chars)." },
+        "coverUrl": { "type": "string", "description": "Cover photo URL or res: reference (max 1024 chars)." },
+        "photoIds": { "type": "array", "description": "Photo document IDs in album (max 200)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "coverUrl", "photoIds", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification for group uploads, comments, reactions, and invites.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "description": "Recipient Firebase Auth UID." },
+        "senderId": { "type": "string", "description": "Sender Firebase Auth UID." },
+        "groupId": { "type": "string", "description": "Related group ID or empty string." },
+        "title": { "type": "string", "description": "Notification title (1-80 chars)." },
+        "body": { "type": "string", "description": "Notification body (0-240 chars)." },
+        "unread": { "type": "boolean", "description": "Unread state." },
+        "type": { "type": "string", "enum": ["UPLOAD", "REACTION", "COMMENT", "INVITE", "GROUP", "SYSTEM"], "description": "Notification category." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["recipientId", "senderId", "groupId", "title", "body", "unread", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user profiles." },
+    "/groups/{groupId}": { "schema": { "$ref": "#/entities/Group" }, "description": "Private photo groups." },
+    "/groupMembers/{membershipId}": { "schema": { "$ref": "#/entities/GroupMember" }, "description": "Group membership rows with denormalized memberUids." },
+    "/invitations/{code}": { "schema": { "$ref": "#/entities/Invitation" }, "description": "Group invite lookup records keyed by code." },
+    "/photos/{photoId}": { "schema": { "$ref": "#/entities/Photo" }, "description": "Photo metadata records (no Base64 blobs)." },
+    "/comments/{commentId}": { "schema": { "$ref": "#/entities/Comment" }, "description": "Real-time photo comments." },
+    "/reactions/{reactionId}": { "schema": { "$ref": "#/entities/Reaction" }, "description": "Real-time emoji reactions." },
+    "/albums/{albumId}": { "schema": { "$ref": "#/entities/Album" }, "description": "Personal albums owned by each user." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Real-time user notifications." }
+  }
+}

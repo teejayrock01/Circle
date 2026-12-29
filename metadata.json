@@ -1,0 +1,6 @@
+{
+  "name": "Circle",
+  "description": "Private photo-sharing groups, personal library, live swipe-filter camera, and spiral-bound memory albums.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
